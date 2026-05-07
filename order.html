@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>訂單資料查詢系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .loader {
+            border-top-color: #3498db;
+            -webkit-animation: spinner 1.5s linear infinite;
+            animation: spinner 1.5s linear infinite;
+        }
+        @-webkit-keyframes spinner {
+            0% { -webkit-transform: rotate(0deg); }
+            100% { -webkit-transform: rotate(360deg); }
+        }
+        @keyframes spinner {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        <!-- 標題區 -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h1 class="text-2xl font-bold text-gray-800 mb-4">訂單資料查詢</h1>
+            <p class="text-gray-600 mb-6">請在下方輸入會員姓名以查詢相關訂單記錄。</p>
+            
+            <!-- 查詢表單 -->
+            <div class="flex flex-col md:flex-row gap-4">
+                <div class="flex-grow">
+                    <input type="text" id="userNameInput" 
+                        placeholder="請輸入查詢姓名" 
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none transition-all">
+                </div>
+                <button id="submitBtn" 
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-lg transition-colors flex items-center justify-center min-w-[120px]">
+                    <span>送出查詢</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 訊息提示區 -->
+        <div id="messageBox" class="hidden mb-6 p-4 rounded-lg"></div>
+
+        <!-- 載入動畫 -->
+        <div id="loading" class="hidden flex flex-col items-center justify-center py-12">
+            <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12 mb-4"></div>
+            <p class="text-gray-500">正在查詢資料中，請稍候...</p>
+        </div>
+
+        <!-- 結果顯示區 -->
+        <div id="resultArea" class="hidden bg-white rounded-lg shadow-md overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-gray-50 border-b border-gray-200">
+                        <tr>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">列號</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">訂單編號</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">會員姓名</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">購買商品</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700 text-right">金額 (NTD)</th>
+                            <th class="px-6 py-4 text-sm font-semibold text-gray-700">交易時間</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-gray-100">
+                        <!-- 資料將由 JS 動態插入 -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const WEBHOOK_URL = 'https://eoyd5std.roamerhost.com/webhook/d8ce163d-165d-40bf-8d4c-7909a82e9ee1';
+        
+        const submitBtn = document.getElementById('submitBtn');
+        const userNameInput = document.getElementById('userNameInput');
+        const messageBox = document.getElementById('messageBox');
+        const loading = document.getElementById('loading');
+        const resultArea = document.getElementById('resultArea');
+        const tableBody = document.getElementById('tableBody');
+
+        // 顯示訊息函式
+        function showMessage(text, type = 'info') {
+            messageBox.textContent = text;
+            messageBox.classList.remove('hidden', 'bg-red-100', 'text-red-700', 'bg-yellow-100', 'text-yellow-700', 'bg-blue-100', 'text-blue-700');
+            
+            if (type === 'error') {
+                messageBox.classList.add('bg-red-100', 'text-red-700');
+            } else if (type === 'warning') {
+                messageBox.classList.add('bg-yellow-100', 'text-yellow-700');
+            } else {
+                messageBox.classList.add('bg-blue-100', 'text-blue-700');
+            }
+        }
+
+        // 格式化數字
+        function formatCurrency(val) {
+            return new Intl.NumberFormat('zh-TW').format(val);
+        }
+
+        // 執行查詢
+        async function performSearch() {
+            const name = userNameInput.value.trim();
+            
+            if (!name) {
+                showMessage('請先輸入要查詢的姓名', 'warning');
+                return;
+            }
+
+            // UI 狀態重置
+            submitBtn.disabled = true;
+            messageBox.classList.add('hidden');
+            resultArea.classList.add('hidden');
+            loading.classList.remove('hidden');
+            tableBody.innerHTML = '';
+
+            try {
+                const response = await fetch(WEBHOOK_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        "name": name
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`伺服器回應錯誤: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                // 處理回傳結果
+                // 有些 Webhook 會回傳單一物件或陣列，這裡做相容處理
+                const results = Array.isArray(data) ? data : (data ? [data] : []);
+
+                if (results.length === 0 || (results.length === 1 && !results[0].訂單編號)) {
+                    showMessage('查無此會員的訂單資料。', 'warning');
+                } else {
+                    renderTable(results);
+                    resultArea.classList.remove('hidden');
+                }
+
+            } catch (error) {
+                console.error('查詢失敗:', error);
+                showMessage(`查詢發生錯誤：${error.message}。請確認網路連線或稍後再試。`, 'error');
+            } finally {
+                loading.classList.add('hidden');
+                submitBtn.disabled = false;
+            }
+        }
+
+        // 渲染表格
+        function renderTable(items) {
+            items.forEach(item => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50 transition-colors';
+                
+                row.innerHTML = `
+                    <td class="px-6 py-4 text-sm text-gray-500">${item.row_number || '-'}</td>
+                    <td class="px-6 py-4 text-sm font-medium text-gray-900">${item.訂單編號 || '-'}</td>
+                    <td class="px-6 py-4 text-sm text-gray-600">${item.會員姓名 || '-'}</td>
+                    <td class="px-6 py-4 text-sm text-gray-600">${item.購買商品 || '-'}</td>
+                    <td class="px-6 py-4 text-sm text-gray-900 text-right font-mono">$${formatCurrency(item["金額 (NTD)"] || 0)}</td>
+                    <td class="px-6 py-4 text-sm text-gray-500">${item.交易時間 || '-'}</td>
+                `;
+                tableBody.appendChild(row);
+            });
+        }
+
+        // 綁定事件
+        submitBtn.addEventListener('click', performSearch);
+        userNameInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') performSearch();
+        });
+    </script>
+</body>
+</html>
